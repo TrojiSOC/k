@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>For You — Crimson Velvet Bouquet</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+  
+  <!-- Three.js & OrbitControls via CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0306;
+      font-family: 'Inter', sans-serif;
+      color: #f8fafc;
+    }
+
+    .font-serif-elegant {
+      font-family: 'Cormorant Garamond', serif;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: radial-gradient(circle at 50% 45%, #241016 0%, #11070b 60%, #070305 100%);
+    }
+
+    /* Soft glassmorphism panel */
+    .glass-panel {
+      background: rgba(20, 10, 14, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 220, 225, 0.14);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .glass-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 220, 225, 0.16);
+      transition: background-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .glass-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      transform: translateY(-1px);
+    }
+
+    .glass-btn:active {
+      transform: scale(0.97);
+    }
+
+    /* Note Modal Transition */
+    .note-card {
+      opacity: 0;
+      transform: translateY(12px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .note-card.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3D WebGL Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Minimal Floating Bottom Control (Only Read Note) -->
+  <div class="fixed bottom-5 left-1/2 -translate-x-1/2 sm:bottom-7 z-10 flex flex-col items-center">
+    <button id="note-toggle-btn" class="glass-panel glass-btn rounded-full px-5 py-2.5 text-sm font-medium text-white/95 flex items-center gap-2">
+      <svg class="w-4 h-4 text-rose-400" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+      </svg>
+      Read Note
+    </button>
+  </div>
+
+  <!-- Sweet Morning Note Overlay -->
+  <div id="note-card" class="note-card fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-[86vw] max-w-sm">
+    <div class="glass-panel rounded-3xl p-6 sm:p-7 text-center relative">
+      <button id="close-note-btn" class="absolute top-3.5 right-3.5 w-7 h-7 rounded-full glass-btn flex items-center justify-center text-white/70 hover:text-white" aria-label="Close Note">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="text-rose-300/90 text-xs uppercase tracking-[0.22em] mb-2">Good Morning</div>
+      <p class="font-serif-elegant text-2xl sm:text-[26px] italic leading-relaxed text-white/95">
+        “A bouquet that never fades, just for you.”
+      </p>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Palette Configuration (Single Grounded Crimson Study)
+    // =========================================================================
+    const PALETTE = {
+      fog: 0x0a0406,
+      innerBase: '#a8142c',
+      innerMid: '#6e091b',
+      innerTip: '#c92a46',
+      innerEmissive: 0x1a0308,
+      outerBase: '#69081b',
+      outerMid: '#3d0410',
+      outerTip: '#8f1229',
+      outerEmissive: 0x100205,
+      rimLight: 0xd96b7e,
+      backRimLight: 0x9e5c6b,
+      coreLight: 0xd99b52
+    };
+
+    // =========================================================================
+    // Procedural Velvety Petal Texture Generator
+    // =========================================================================
+    function createPetalTexture(baseColor, midColor, tipColor) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 512, 0, 0);
+      grad.addColorStop(0, baseColor);
+      grad.addColorStop(0.58, midColor);
+      grad.addColorStop(0.94, tipColor);
+      grad.addColorStop(1, '#e8a5b2');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 512);
+
+      // Subtle organic veining
+      ctx.strokeStyle = 'rgba(255, 225, 230, 0.06)';
+      ctx.lineWidth = 1.2;
+      for (let i = -7; i <= 7; i++) {
+        ctx.beginPath();
+        ctx.moveTo(128, 512);
+        ctx.quadraticCurveTo(128 + i * 12, 260, 128 + i * 20, 0);
+        ctx.stroke();
+      }
+
+      // Anchor shadow at petal base
+      const baseShadow = ctx.createRadialGradient(128, 512, 8, 128, 512, 210);
+      baseShadow.addColorStop(0, 'rgba(12, 2, 5, 0.55)');
+      baseShadow.addColorStop(1, 'rgba(12, 2, 5, 0)');
+      ctx.fillStyle = baseShadow;
+      ctx.fillRect(0, 280, 256, 240);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.needsUpdate = true;
+      return texture;
+    }
+
+    // =========================================================================
+    // Procedural Sculpted Geometries
+    // =========================================================================
+    function createPetalGeometry(width = 1.0, length = 1.65, curl = 0.45, cupDepth = 0.42) {
+      const segU = 16;
+      const segV = 22;
+      const geometry = new THREE.PlaneGeometry(1, 1, segU, segV);
+      const pos = geometry.attributes.position;
+
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i);
+        const v = pos.getY(i) + 0.5;
+
+        // Tighter, rounded rose-like petal profile
+        const widthProfile = Math.sin(Math.pow(v, 0.58) * Math.PI) * (0.82 + 0.2 * v);
+        const x = u * width * widthProfile * 1.05;
+        const y = v * length;
+
+        const cup = (1 - Math.cos(u * Math.PI)) * cupDepth * widthProfile;
+        const arch = Math.pow(v, 2.3) * curl;
+        const edgeRoll = Math.pow(Math.abs(u) * 2, 2.4) * 0.08 * Math.pow(v, 1.5);
+
+        const z = -cup + arch + edgeRoll;
+        pos.setXYZ(i, x, y, z);
+      }
+
+      geometry.computeVertexNormals();
+      return geometry;
+    }
+
+    // Delicate serrated botanical leaf geometry
+    function createSerratedLeafGeometry(width = 0.82, length = 1.85) {
+      const segU = 12;
+      const segV = 22;
+      const geometry = new THREE.PlaneGeometry(1, 1, segU, segV);
+      const pos = geometry.attributes.position;
+
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i);
+        const v = pos.getY(i) + 0.5;
+
+        const baseTaper = Math.sin(Math.pow(v, 0.65) * Math.PI);
+        const isEdge = Math.abs(u) > 0.35;
+        const serration = isEdge ? Math.sin(v * Math.PI * 10) * 0.03 * baseTaper : 0;
+
+        const x = (u * width * baseTaper) + Math.sign(u) * serration;
+        const y = v * length;
+
+        const midFold = Math.abs(u) * 0.16 * baseTaper;
+        const droop = -Math.pow(v, 1.9) * 0.45;
+        pos.setXYZ(i, x, y, midFold + droop);
+      }
+
+      geometry.computeVertexNormals();
+      return geometry;
+    }
+
+    // =========================================================================
+    // Scene, Camera & Renderer Setup
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(PALETTE.fog, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+    const isMobile = window.innerWidth < 640;
+    camera.position.set(0.2, isMobile ? 2.8 : 2.3, isMobile ? 12.6 : 10.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.enablePan = false;
+    controls.minDistance = 4.2;
+    controls.maxDistance = 17;
+    controls.maxPolarAngle = Math.PI * 0.78;
+    controls.target.set(0, 0.35, 0);
+
+    // =========================================================================
+    // Studio Lighting
+    // =========================================================================
+    const ambientLight = new THREE.AmbientLight(0x3a1c24, 0.9);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfff1ee, 1.55);
+    keyLight.position.set(4.5, 8.5, 6.5);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.PointLight(PALETTE.rimLight, 1.4, 20);
+    rimLight.position.set(-5.0, 4.0, -4.0);
+    scene.add(rimLight);
+
+    const backRimLight = new THREE.PointLight(PALETTE.backRimLight, 0.9, 18);
+    backRimLight.position.set(4.5, 2.5, -5.0);
+    scene.add(backRimLight);
+
+    const coreLight = new THREE.PointLight(PALETTE.coreLight, 1.1, 9);
+    coreLight.position.set(0, 1.4, 0.4);
+    scene.add(coreLight);
+
+    // =========================================================================
+    // Shared Velvety Materials
+    // =========================================================================
+    const innerPetalTex = createPetalTexture(PALETTE.innerBase, PALETTE.innerMid, PALETTE.innerTip);
+    const outerPetalTex = createPetalTexture(PALETTE.outerBase, PALETTE.outerMid, PALETTE.outerTip);
+
+    const innerPetalMat = new THREE.MeshStandardMaterial({
+      map: innerPetalTex,
+      emissive: new THREE.Color(PALETTE.innerEmissive),
+      emissiveIntensity: 0.45,
+      roughness: 0.62,
+      metalness: 0.04,
+      side: THREE.DoubleSide
+    });
+
+    const outerPetalMat = new THREE.MeshStandardMaterial({
+      map: outerPetalTex,
+      emissive: new THREE.Color(PALETTE.outerEmissive),
+      emissiveIntensity: 0.35,
+      roughness: 0.68,
+      metalness: 0.04,
+      side: THREE.DoubleSide
+    });
+
+    const stemMat = new THREE.MeshStandardMaterial({
+      color: 0x1d3f29,
+      roughness: 0.72,
+      metalness: 0.02
+    });
+
+    const leafMat = new THREE.MeshStandardMaterial({
+      color: 0x224d31,
+      roughness: 0.64,
+      metalness: 0.02,
+      side: THREE.DoubleSide
+    });
+
+    const pistilMat = new THREE.MeshStandardMaterial({
+      color: 0xd9b36c,
+      emissive: 0x5c3a0e,
+      emissiveIntensity: 0.5,
+      roughness: 0.55
+    });
+
+    const filamentMat = new THREE.MeshStandardMaterial({
+      color: 0xc9a463,
+      roughness: 0.6
+    });
+
+    const antherMat = new THREE.MeshStandardMaterial({
+      color: 0xe6c37a,
+      emissive: 0x6b4410,
+      emissiveIntensity: 0.6,
+      roughness: 0.45
+    });
+
+    // =========================================================================
+    // Reusable Multi-Bloom Factory Function
+    // =========================================================================
+    const allPetalPivots = [];
+
+    function createBloomHead({ scale = 1.0, openness = 1.0, phaseOffset = 0 }) {
+      const head = new THREE.Group();
+      head.scale.setScalar(scale);
+
+      // Calyx cup tucked cleanly beneath the petals
+      const calyxGeo = new THREE.ConeGeometry(0.34, 0.36, 10);
+      const calyxMesh = new THREE.Mesh(calyxGeo, stemMat);
+      calyxMesh.position.set(0, -0.15, 0);
+      calyxMesh.rotation.x = Math.PI;
+      head.add(calyxMesh);
+
+      // Tightly cupped rose petal rings
+      const layers = [
+        { count: 5, radius: 0.11, yOffset: 0.04, width: 0.62, length: 1.05, curl: 0.24, closedA: 0.08, openA: 0.24, mat: innerPetalMat, phase: 0.0 },
+        { count: 6, radius: 0.18, yOffset: 0.01, width: 0.82, length: 1.32, curl: 0.34, closedA: 0.12, openA: 0.46, mat: innerPetalMat, phase: 0.35 },
+        { count: 8, radius: 0.24, yOffset: -0.03, width: 1.0,  length: 1.54, curl: 0.44, closedA: 0.18, openA: 0.72, mat: outerPetalMat, phase: 0.7 },
+        { count: 9, radius: 0.29, yOffset: -0.07, width: 1.12, length: 1.68, curl: 0.54, closedA: 0.26, openA: 0.96, mat: outerPetalMat, phase: 1.1 }
+      ];
+
+      layers.forEach((layer, layerIdx) => {
+        const pGeo = createPetalGeometry(layer.width, layer.length, layer.curl, 0.38);
+
+        for (let i = 0; i < layer.count; i++) {
+          const angle = (i / layer.count) * Math.PI * 2 + layerIdx * 0.48;
+          const pivot = new THREE.Group();
+          pivot.position.set(
+            Math.cos(angle) * layer.radius,
+            layer.yOffset,
+            Math.sin(angle) * layer.radius
+          );
+          pivot.rotation.y = -angle + Math.PI / 2;
+
+          const mesh = new THREE.Mesh(pGeo, layer.mat);
+          pivot.add(mesh);
+          head.add(pivot);
+
+          allPetalPivots.push({
+            pivot,
+            closedAngle: layer.closedA,
+            targetOpenAngle: layer.closedA + (layer.openA - layer.closedA) * openness,
+            phase: phaseOffset + layer.phase + i * 0.35
+          });
+        }
+      });
+
+      // Subtle restrained center
+      if (openness > 0.35) {
+        const coreGroup = new THREE.Group();
+        coreGroup.position.set(0, 0.12, 0);
+        head.add(coreGroup);
+
+        const pistil = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), pistilMat);
+        pistil.scale.set(1, 0.72, 1);
+        coreGroup.add(pistil);
+
+        const antherGeo = new THREE.SphereGeometry(0.025, 8, 8);
+        const filCount = openness > 0.75 ? 12 : 7;
+        for (let i = 0; i < filCount; i++) {
+          const r = 0.09 + Math.random() * 0.12;
+          const theta = (i / filCount) * Math.PI * 2;
+          const h = 0.28 + Math.random() * 0.18;
+
+          const curve = new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(0, 0, 0),
+            new THREE.Vector3(Math.cos(theta) * r * 0.55, h * 0.55, Math.sin(theta) * r * 0.55),
+            new THREE.Vector3(Math.cos(theta) * r * 1.15, h, Math.sin(theta) * r * 1.15)
+          );
+          coreGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 6, 0.006, 5, false), filamentMat));
+
+          const anther = new THREE.Mesh(antherGeo, antherMat);
+          anther.position.copy(curve.getPoint(1));
+          coreGroup.add(anther);
+        }
+      }
+
+      return head;
+    }
+
+    // =========================================================================
+    // Build the Multi-Stem Arching Botanical Arrangement (6 Blooms)
+    // =========================================================================
+    const arrangementGroup = new THREE.Group();
+    arrangementGroup.position.set(0, -0.3, 0);
+    scene.add(arrangementGroup);
+
+    // Main arching central stem
+    const mainStemCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.08, -3.5, -0.15),
+      new THREE.Vector3(-0.14, -1.6, -0.08),
+      new THREE.Vector3(0.08, 0.4, 0.08),
+      new THREE.Vector3(0.04, 1.75, 0.18)
+    ]);
+    arrangementGroup.add(new THREE.Mesh(new THREE.TubeGeometry(mainStemCurve, 36, 0.085, 12, false), stemMat));
+
+    function addBranch({ startPoint, midPoint, endPoint, radius = 0.055, bloomOpts, rot = [0.25, 0, 0] }) {
+      const curve = new THREE.CatmullRomCurve3([startPoint, midPoint, endPoint]);
+      arrangementGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 22, radius, 10, false), stemMat));
+
+      const bloom = createBloomHead(bloomOpts);
+      bloom.position.copy(endPoint);
+      bloom.rotation.set(rot[0], rot[1], rot[2]);
+      arrangementGroup.add(bloom);
+      return bloom;
+    }
+
+    // 1. Hero Full-Open Blossom
+    const heroBloom = createBloomHead({ scale: 0.76, openness: 0.96, phaseOffset: 0.0 });
+    heroBloom.position.set(0.04, 1.75, 0.18);
+    heroBloom.rotation.set(0.26, 0.1, -0.04);
+    arrangementGroup.add(heroBloom);
+
+    // 2. Upper Left Blossom
+    addBranch({
+      startPoint: new THREE.Vector3(-0.06, -0.45, -0.02),
+      midPoint: new THREE.Vector3(-0.95, 0.35, 0.18),
+      endPoint: new THREE.Vector3(-1.42, 1.02, 0.38),
+      radius: 0.062,
+      bloomOpts: { scale: 0.62, openness: 0.88, phaseOffset: 0.9 },
+      rot: [0.34, 0.32, 0.38]
+    });
+
+    // 3. Upper Right Bloom
+    addBranch({
+      startPoint: new THREE.Vector3(0.05, -0.15, 0.04),
+      midPoint: new THREE.Vector3(1.02, 0.45, -0.14),
+      endPoint: new THREE.Vector3(1.56, 1.12, -0.06),
+      radius: 0.058,
+      bloomOpts: { scale: 0.56, openness: 0.66, phaseOffset: 1.7 },
+      rot: [0.28, -0.42, -0.42]
+    });
+
+    // 4. Lower Front Right Bloom
+    addBranch({
+      startPoint: new THREE.Vector3(-0.04, -1.2, -0.05),
+      midPoint: new THREE.Vector3(0.76, -0.52, 0.56),
+      endPoint: new THREE.Vector3(1.24, 0.04, 0.88),
+      radius: 0.052,
+      bloomOpts: { scale: 0.52, openness: 0.82, phaseOffset: 2.3 },
+      rot: [0.52, -0.2, -0.32]
+    });
+
+    // 5. Lower Left Bud
+    addBranch({
+      startPoint: new THREE.Vector3(-0.1, -1.4, -0.08),
+      midPoint: new THREE.Vector3(-1.02, -0.72, -0.34),
+      endPoint: new THREE.Vector3(-1.58, 0.02, -0.42),
+      radius: 0.045,
+      bloomOpts: { scale: 0.42, openness: 0.45, phaseOffset: 3.1 },
+      rot: [0.2, 0.48, 0.52]
+    });
+
+    // 6. Back Accent Bud
+    addBranch({
+      startPoint: new THREE.Vector3(0.06, 0.2, 0.08),
+      midPoint: new THREE.Vector3(0.48, 1.32, -0.56),
+      endPoint: new THREE.Vector3(0.74, 2.32, -0.78),
+      radius: 0.04,
+      bloomOpts: { scale: 0.34, openness: 0.18, phaseOffset: 3.9 },
+      rot: [0.14, -0.22, -0.24]
+    });
+
+    // Delicate serrated leaves anchored along the stems
+    const leafGeo = createSerratedLeafGeometry(0.84, 1.9);
+    const leafConfigs = [
+      { pos: [-0.04, -1.15, 0.02], rot: [1.15, 0.35, 0.85], scale: 1.0 },
+      { pos: [0.06, -1.75, -0.05], rot: [1.22, -0.4, -0.92], scale: 0.92 },
+      { pos: [-0.12, -2.25, -0.1], rot: [1.1, 0.9, 0.72], scale: 1.04 },
+      { pos: [0.04, -0.45, 0.06], rot: [1.28, -0.85, -0.78], scale: 0.74 },
+      { pos: [-0.88, 0.24, 0.16], rot: [1.05, 0.4, 1.18], scale: 0.68 },
+      { pos: [0.96, 0.34, -0.1], rot: [1.08, -0.5, -1.12], scale: 0.64 }
+    ];
+
+    leafConfigs.forEach(cfg => {
+      const leaf = new THREE.Mesh(leafGeo, leafMat);
+      leaf.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+      leaf.rotation.set(cfg.rot[0], cfg.rot[1], cfg.rot[2]);
+      leaf.scale.setScalar(cfg.scale);
+      arrangementGroup.add(leaf);
+    });
+
+    // =========================================================================
+    // Bloom Animation State
+    // =========================================================================
+    let bloomProgress = 0;
+    let isBlooming = true;
+
+    // =========================================================================
+    // UI Event Listeners
+    // =========================================================================
+    const noteCard = document.getElementById('note-card');
+    document.getElementById('note-toggle-btn').addEventListener('click', () => {
+      noteCard.classList.toggle('visible');
+    });
+    document.getElementById('close-note-btn').addEventListener('click', () => {
+      noteCard.classList.remove('visible');
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // Main Animation Loop
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const elapsed = clock.getElapsedTime();
+
+      if (isBlooming) {
+        bloomProgress = Math.min(1, bloomProgress + 0.009);
+        if (bloomProgress >= 1) isBlooming = false;
+      }
+
+      const easedBloom = 1 - Math.pow(1 - bloomProgress, 3);
+
+      // Animate all petals across all 6 blooms
+      for (let i = 0; i < allPetalPivots.length; i++) {
+        const d = allPetalPivots[i];
+        const baseAngle = d.closedAngle + (d.targetOpenAngle - d.closedAngle) * easedBloom;
+        const breathe = Math.sin(elapsed * 1.0 + d.phase) * 0.016 * (0.4 + easedBloom * 0.6);
+        d.pivot.rotation.x = baseAngle + breathe;
+      }
+
+      // Subtle, grounded sway for the bouquet
+      arrangementGroup.rotation.y = Math.sin(elapsed * 0.22) * 0.1;
+      arrangementGroup.rotation.z = Math.sin(elapsed * 0.34) * 0.02;
+      arrangementGroup.position.y = -0.3 + Math.sin(elapsed * 0.75) * 0.03;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      animate();
+    };
+  </script>
+</body>
+</html>
